@@ -1,0 +1,23 @@
+# DB pour le développement en local : docker compose up -d
+# les variables ${...} viennent du .env
+services:
+  db:
+    image: postgres:18
+    ports:
+      - 5432:5432 # si le port est pris : docker compose down dans l'autre projet
+    volumes:
+      - postgres_data:/var/lib/postgresql # garde les données même si on éteint
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+  adminer: # interface web pour voir la DB : http://localhost:8080 (serveur : db)
+    image: adminer
+    ports:
+      - 8080:8080
+volumes:
+  postgres_data:
+
+# docker compose config : affiche les variables
+# docker compose down   : éteint
+# docker system prune -a : nettoie toutes les images (place disque)
