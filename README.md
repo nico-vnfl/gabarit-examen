@@ -95,6 +95,116 @@ Rappels :
 - Naviguer = `<Link>` ; action = `<button>` dans un `<form>` ; jamais de bouton dans un lien
 - Interdit (à vérifier dans l'énoncé du jour) : `"use client"`, hooks (`useState`…), `onClick`, `db.query`, `sql.raw`, `dangerouslySetInnerHTML`, `NEXT_PUBLIC_` pour un secret
 
+### Variantes d'énoncé (testées)
+
+Exemple : réservations (`bookingsTable`, `/bookings`). Adapter les noms.
+
+**Champs particuliers** (schema → formulaire → lecture dans `lib`) :
+
+| Donnée               | `db/schema.ts`                       | Formulaire                                                       | Lecture `form.get`                   |
+| -------------------- | ------------------------------------ | ---------------------------------------------------------------- | ------------------------------------ |
+| texte court / auteur | `text().notNull()`                   | `<Field label="Auteur" name="author" required />`                | `String(form.get("author"))`         |
+| téléphone            | `text().notNull()`                   | `<Field type="tel" name="phone" autoComplete="tel" ... />`       | `String(form.get("phone"))`          |
+| nombre               | `integer().notNull()`                | `<Field type="number" name="guests" min={1} ... />`              | `Number(form.get("guests"))`         |
+| date + heure         | `timestamp().notNull()`              | `<Field type="datetime-local" name="time" ... />`                | `new Date(String(form.get("time")))` |
+| case à cocher        | `boolean().default(false).notNull()` | `<input type="checkbox" name="done" defaultChecked={x?.done} />` | `form.get("done") === "on"`          |
+
+`datetime-local` prérempli (dans le composant formulaire) :
+
+```tsx
+// Date -> "AAAA-MM-JJTHH:MM" attendu par <input type="datetime-local">
+function toDateTimeInput(date: Date) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+// defaultValue={booking ? toDateTimeInput(booking.time) : undefined}
+// affichage : booking.time.toLocaleString("fr-BE", { dateStyle: "short", timeStyle: "short" })
+```
+
+**Formulaire sur `/`, liste ailleurs** (ex. `/` = réserver, `/bookings` = liste) :
+
+- `app/page.tsx` : seulement `<h1>` + `<BookingForm action={createBooking} submitLabel="Réserver" />` (pas de `connection()`, pas de `instant`).
+- La liste va dans `app/bookings/page.tsx` (avec `export const instant = false;` et `await connection();`).
+- Dans `lib` : `revalidatePath("/bookings")` et `redirect("/bookings")`.
+
+**Liste en tableau** (`<table>` sémantique) :
+
+```tsx
+<div className="overflow-x-auto">
+  <table className="w-full border-collapse text-left">
+    <caption className="sr-only">Liste des réservations</caption>
+    <thead>
+      <tr>
+        <th scope="col" className="border-b p-2">
+          Nom
+        </th>
+        <th scope="col" className="border-b p-2">
+          Personnes
+        </th>
+        <th scope="col" className="border-b p-2">
+          <span className="sr-only">Actions</span>
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {bookings.map((booking) => (
+        <tr key={booking.id}>
+          <td className="border-b p-2">{booking.name}</td>
+          <td className="border-b p-2">{booking.guests}</td>
+          <td className="border-b p-2">
+            <Link href={"/bookings/" + booking.id} className="underline">
+              Modifier
+            </Link>
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>
+```
+
+**Trier la liste** (liens + `searchParams`, sans composant client) :
+
+```ts
+// lib : asc / desc importés de "drizzle-orm"
+export async function getBookings(sort?: string | string[]) {
+  const order =
+    sort === "name" ? asc(bookingsTable.name) : asc(bookingsTable.time);
+  return await db.select().from(bookingsTable).orderBy(order);
+}
+```
+
+```tsx
+// page liste
+export default async function BookingsPage(props: PageProps<"/bookings">) {
+  await connection();
+  const { sort } = await props.searchParams;
+  const bookings = await getBookings(sort);
+  // ...
+  <nav aria-label="Trier les réservations" className="mb-4 flex gap-4">
+    <Link href="/bookings?sort=time" className="underline">Trier par heure</Link>
+    <Link href="/bookings?sort=name" className="underline">Trier par nom</Link>
+  </nav>
+```
+
+**Lire + modifier + supprimer sur une seule page** (ex. `/bookings/[id]`) : supprimer le dossier `edit`, et dans `app/bookings/[id]/page.tsx` :
+
+```tsx
+<BookingForm
+  action={editBooking}
+  booking={booking}
+  submitLabel="Enregistrer"
+/>;
+{
+  /* formulaire SÉPARÉ (jamais un <form> dans un autre) */
+}
+<form action={deleteBooking.bind(null, booking.id)} className="mt-4">
+  <Button type="submit">Supprimer</Button>
+</form>;
+```
+
+Le lien « Modifier » de la liste pointe alors vers `"/bookings/" + id`.
+
 ---
 
 ## 4. Avant de pousser
@@ -145,6 +255,18 @@ git ls-files .env .env.example
 ```
 
 `git status` : pas de `.env`. `git ls-files` : affiche **seulement** `.env.example`.
+
+6. **Fichiers à rendre** (si l'énoncé demande un zip / la table SQL) :
+
+```powershell
+git archive -o rendu.zip HEAD
+```
+
+`git archive` ne met que les fichiers suivis par Git (pas de `.env`, `node_modules`, `.next`). Table SQL : le `migration.sql` du dossier `drizzle/` (structure). Avec les données, sur la VM :
+
+```bash
+docker compose exec -T db pg_dump -U app appdb > table.sql
+```
 
 ---
 
